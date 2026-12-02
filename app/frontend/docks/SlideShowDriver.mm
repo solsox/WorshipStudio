@@ -171,6 +171,11 @@ bool Start(const QString &path, QString *problem)
 		}
 		return false;
 	}
+	/* PowerPoint ya hizo su trabajo: WorshipStudio vuelve al frente y el
+	 * pase se queda detras, sin estorbar al operador. Las teclas se le
+	 * mandan igual aunque no este adelante. */
+	[NSApp activateIgnoringOtherApps:YES];
+
 	runningFile = path;
 	/* Que de verdad haya arrancado: si PowerPoint no abrio el pase (un
 	 * archivo que no le gusta, por ejemplo), mejor decirlo que dejar una
