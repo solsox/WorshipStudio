@@ -12,6 +12,7 @@ where the submodule cannot carry it.
 Use: python3 herramientas/renombrar-ayudantes-mac.py <ruta/WorshipStudio.app>
 """
 import plistlib
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -34,9 +35,11 @@ def rename_helper(helper, app_name):
         return False
 
     binary = helper / "Contents" / "MacOS" / old_name
-    if not binary.is_file():
+    renamed_binary = helper / "Contents" / "MacOS" / new_name
+    if binary.is_file():
+        binary.rename(renamed_binary)
+    elif not renamed_binary.is_file():
         raise SystemExit(f"No está el programa del ayudante: {binary}")
-    binary.rename(helper / "Contents" / "MacOS" / new_name)
 
     info = helper / "Contents" / "Info.plist"
     with open(info, "rb") as f:
@@ -49,6 +52,9 @@ def rename_helper(helper, app_name):
         plistlib.dump(plist, f)
 
     renamed = helper.with_name(f"{new_name}.app")
+    if renamed.exists():
+        # Una copia vieja del mismo ayudante, de una compilacion anterior.
+        shutil.rmtree(renamed)
     helper.rename(renamed)
     sign(renamed)
     print(f"  {old_name} -> {new_name}")

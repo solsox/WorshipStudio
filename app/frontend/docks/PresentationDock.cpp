@@ -629,7 +629,7 @@ bool PresentationDock::projectOriginal()
 			const unsigned int had = (unsigned int)obs_data_get_int(settings, "window");
 			const unsigned int now = SlideShow::WindowId();
 			if (now && (now != had || obs_source_get_width(capture) == 0))
-				attachCapture(0);
+				attachCapture(20); /* sin reintentos: el vigilante ya repite */
 		});
 	}
 	captureTimer->start();
@@ -656,12 +656,25 @@ void PresentationDock::attachCapture(int tries)
 		return;
 	const unsigned int window = SlideShow::WindowId();
 	if (!window) {
-		if (tries > 25) {
+		if (tries > 24) {
 			setStatus(tr("No se encontró la ventana del pase de %1.").arg(SlideShow::EngineName()), true);
 			return;
 		}
 		QTimer::singleShot(400, this, [this, tries]() { attachCapture(tries + 1); });
 		return;
+	}
+
+	/* OBS busca la ventana en la lista que tenía armada: si la del pase
+	 * apareció después, no la encuentra y la fuente se queda sin imagen.
+	 * Una fuente nueva vuelve a pedir la lista. */
+	if (OBSSourceAutoRelease previous = obs_get_source_by_name(captureItemName().c_str())) {
+		if (obs_source_get_width(previous) == 0) {
+			if (obs_sceneitem_t *item = obs_scene_find_source(scene, captureItemName().c_str()))
+				obs_sceneitem_remove(item);
+			/* El nombre queda libre en el acto para la fuente nueva. */
+			obs_source_set_name(previous, (captureItemName() + " (anterior)").c_str());
+			obs_source_remove(previous);
+		}
 	}
 
 	OBSDataAutoRelease settings = obs_data_create();

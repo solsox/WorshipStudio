@@ -283,9 +283,10 @@ unsigned int WindowId()
 		if (distance < bestDistance) {
 			bestDistance = distance;
 			best = [window[(id)kCGWindowNumber] unsignedIntValue];
-			/* Lo que la ventana mide de más es su barra de título. */
+			/* La barra de título de la ventana del pase: macOS la hace de
+			 * 28 puntos y entra dentro de lo que se captura. */
 			windowPoints = (int)bounds.size.height;
-			titleBarPoints = qBound(0, windowPoints - wanted.height(), 60);
+			titleBarPoints = qBound(28, windowPoints - wanted.height(), 60);
 		}
 	}
 	CFRelease(windows);
