@@ -1303,6 +1303,33 @@ struct SelfTest {
 		});
 	}
 
+	/* Formatos: cada archivo tiene que entrar como lo que es. Se le pasa
+	 * una carpeta con ejemplos (WORSHIPSTUDIO_SELFTEST_FORMATS). */
+	void addFormatSteps(const QString &folder)
+	{
+		add(300, [=]() {
+			log(QStringLiteral("--- Formatos ---"));
+			const QDir dir(folder);
+			const QFileInfoList files = dir.entryInfoList(QDir::Files, QDir::Name);
+			check(!files.isEmpty(), QStringLiteral("hay ejemplos en %1").arg(folder));
+			for (const QFileInfo &info : files) {
+				const QString path = info.absoluteFilePath();
+				const QString name = info.fileName();
+				const bool played = BackgroundLibrary::IsVideo(path);
+				const bool sound = BackgroundLibrary::IsAudio(path);
+				/* Por el nombre del ejemplo sabemos qué esperamos. */
+				const bool shouldPlay = name.startsWith(QStringLiteral("animado")) ||
+							name.startsWith(QStringLiteral("video")) ||
+							name.startsWith(QStringLiteral("sonido"));
+				const bool shouldSound = name.startsWith(QStringLiteral("sonido"));
+				check(played == shouldPlay && sound == shouldSound,
+				      QStringLiteral("%1: %2").arg(name, sound ? QStringLiteral("suena como audio")
+								       : played ? QStringLiteral("se reproduce como video")
+										: QStringLiteral("se muestra como imagen")));
+			}
+		});
+	}
+
 	void addLanguageSteps()
 	{
 		add(100, [this]() {
@@ -1762,6 +1789,9 @@ void RunWorshipSelfTest(PresentationCatalogDock *hymnal, BibleDock *bible, Songs
 	 * app at the same time fight for the browser cache. */
 	if (only.contains(QStringLiteral("youtube")))
 		test->addYouTubeSteps();
+	const QString formatsDir = qEnvironmentVariable("WORSHIPSTUDIO_SELFTEST_FORMATS");
+	if (wanted("formatos") && !formatsDir.isEmpty())
+		test->addFormatSteps(formatsDir);
 	if (wanted("sala"))
 		test->addScreensSteps();
 	if (only.contains(QStringLiteral("vitrina")))

@@ -32,11 +32,36 @@ namespace {
 QString bundledDir;
 QHash<QString, QIcon> thumbnailCache;
 
-const QStringList ImageSuffixes = {QStringLiteral("png"),  QStringLiteral("jpg"), QStringLiteral("jpeg"),
-				   QStringLiteral("webp"), QStringLiteral("bmp"), QStringLiteral("gif"),
-				   QStringLiteral("tif"),  QStringLiteral("tiff"), QStringLiteral("heic")};
-const QStringList VideoSuffixes = {QStringLiteral("mp4"), QStringLiteral("mov"), QStringLiteral("m4v"),
-				   QStringLiteral("mkv"), QStringLiteral("webm")};
+const QStringList ImageSuffixes = {QStringLiteral("png"),  QStringLiteral("jpg"),  QStringLiteral("jpeg"),
+				   QStringLiteral("webp"), QStringLiteral("bmp"),  QStringLiteral("gif"),
+				   QStringLiteral("tif"),  QStringLiteral("tiff"), QStringLiteral("heic"),
+				   QStringLiteral("heif"), QStringLiteral("avif"), QStringLiteral("tga"),
+				   QStringLiteral("psd"),  QStringLiteral("jxl")};
+const QStringList VideoSuffixes = {QStringLiteral("mp4"),  QStringLiteral("mov"),  QStringLiteral("m4v"),
+				   QStringLiteral("mkv"),  QStringLiteral("webm"), QStringLiteral("avi"),
+				   QStringLiteral("wmv"),  QStringLiteral("mpg"),  QStringLiteral("mpeg"),
+				   QStringLiteral("flv"),  QStringLiteral("ts"),   QStringLiteral("m2ts"),
+				   QStringLiteral("mts"),  QStringLiteral("3gp"),  QStringLiteral("ogv"),
+				   QStringLiteral("vob"),  QStringLiteral("divx")};
+/* Sound with no picture: it also goes through the media source. */
+const QStringList AudioSuffixes = {QStringLiteral("mp3"), QStringLiteral("m4a"),  QStringLiteral("aac"),
+				   QStringLiteral("wav"), QStringLiteral("flac"), QStringLiteral("ogg"),
+				   QStringLiteral("oga"), QStringLiteral("opus"), QStringLiteral("wma"),
+				   QStringLiteral("aif"), QStringLiteral("aiff"), QStringLiteral("caf")};
+
+/* A .webp or a .gif can be a still picture or a little movie. Asking the
+ * file itself is the only way to know; as a still it came out black. */
+bool animatedImage(const QString &path)
+{
+	static QHash<QString, bool> seen;
+	const auto cached = seen.constFind(path);
+	if (cached != seen.constEnd())
+		return cached.value();
+	QImageReader reader(path);
+	const bool animated = reader.supportsAnimation() && reader.imageCount() > 1;
+	seen.insert(path, animated);
+	return animated;
+}
 
 QString displayName(const QFileInfo &info)
 {
@@ -52,9 +77,10 @@ void collect(const QString &directory, bool bundled, bool includeVideos, QVector
 	const QFileInfoList files = QDir(directory).entryInfoList(QDir::Files, QDir::Name | QDir::IgnoreCase);
 	for (const QFileInfo &info : files) {
 		const QString suffix = info.suffix().toLower();
-		const bool video = VideoSuffixes.contains(suffix);
-		if (!video && !ImageSuffixes.contains(suffix))
+		const bool image = ImageSuffixes.contains(suffix);
+		if (!image && !VideoSuffixes.contains(suffix) && !AudioSuffixes.contains(suffix))
 			continue;
+		const bool video = BackgroundLibrary::IsVideo(info.absoluteFilePath());
 		if (video && !includeVideos)
 			continue;
 		items.push_back({info.absoluteFilePath(), displayName(info), video, bundled});
@@ -95,9 +121,20 @@ QVector<BackgroundLibrary::Item> BackgroundLibrary::Items(bool includeVideos)
 	return items;
 }
 
+/* Whether it has to be played instead of shown as a picture: a video, a
+ * sound, or an image that is really a little movie (webp or gif animado). */
 bool BackgroundLibrary::IsVideo(const QString &path)
 {
-	return VideoSuffixes.contains(QFileInfo(path).suffix().toLower());
+	const QString suffix = QFileInfo(path).suffix().toLower();
+	if (VideoSuffixes.contains(suffix) || AudioSuffixes.contains(suffix))
+		return true;
+	return ImageSuffixes.contains(suffix) && animatedImage(path);
+}
+
+/* Sound with no picture. */
+bool BackgroundLibrary::IsAudio(const QString &path)
+{
+	return AudioSuffixes.contains(QFileInfo(path).suffix().toLower());
 }
 
 QStringList BackgroundLibrary::Add(const QStringList &files)
@@ -143,10 +180,11 @@ QStringList BackgroundLibrary::AddWithDialog(QWidget *parent, bool allowVideos)
 	QString filter = ImageFilter();
 	if (allowVideos) {
 		QStringList all;
-		for (const QString &suffix : ImageSuffixes + VideoSuffixes)
+		for (const QString &suffix : ImageSuffixes + VideoSuffixes + AudioSuffixes)
 			all << QStringLiteral("*.") + suffix;
-		filter = QFileDialog::tr("Imágenes y videos (%1)").arg(all.join(QLatin1Char(' '))) +
-			 QStringLiteral(";;") + ImageFilter() + QStringLiteral(";;") + VideoFilter();
+		filter = QFileDialog::tr("Imágenes, videos y sonidos (%1)").arg(all.join(QLatin1Char(' '))) +
+			 QStringLiteral(";;") + ImageFilter() + QStringLiteral(";;") + VideoFilter() +
+			 QStringLiteral(";;") + QFileDialog::tr("Todos los archivos (*)");
 	}
 	const QStringList files = QFileDialog::getOpenFileNames(
 		parent, QFileDialog::tr("Agregar fondos (podés elegir varios)"), QDir::homePath(), filter);
@@ -174,7 +212,22 @@ QIcon BackgroundLibrary::Thumbnail(const QString &path)
 		play.lineTo(80, 52);
 		play.closeSubpath();
 		painter.fillPath(play, QColor(255, 255, 255, 230));
+	} else if (IsAudio(path)) {
+		QFont font = painter.font();
+		font.setPointSize(26);
+		painter.setFont(font);
+		painter.setPen(QColor(255, 255, 255, 220));
+		painter.drawText(QRect(0, 0, 96, 54), Qt::AlignCenter, QStringLiteral("♪"));
 	} else if (IsVideo(path)) {
+		/* An animated webp or gif can show its first frame. */
+		QImageReader reader(path);
+		reader.setAutoTransform(true);
+		const QSize size = reader.size();
+		if (size.isValid())
+			reader.setScaledSize(size.scaled(96, 54, Qt::KeepAspectRatioByExpanding));
+		const QImage image = reader.read();
+		if (!image.isNull())
+			painter.drawImage(QPoint((96 - image.width()) / 2, (54 - image.height()) / 2), image);
 		QPainterPath play;
 		play.moveTo(40, 15);
 		play.lineTo(62, 27);

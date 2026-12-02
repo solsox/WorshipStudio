@@ -2531,7 +2531,10 @@ void OBSBasic::AddBackgroundSource(const QString &path, const QString &name)
 		return;
 	}
 
+	/* A video, a sound or an animated webp or gif are played; the rest are
+	 * shown as a picture. */
 	const bool video = BackgroundLibrary::IsVideo(path);
+	const bool audio = BackgroundLibrary::IsAudio(path);
 	OBSDataAutoRelease settings = obs_data_create();
 	if (video) {
 		obs_data_set_bool(settings, "is_local_file", true);
@@ -2554,13 +2557,20 @@ void OBSBasic::AddBackgroundSource(const QString &path, const QString &name)
 		obs_source_create(video ? "ffmpeg_source" : "image_source", QT_TO_UTF8(sourceName), settings, nullptr);
 	if (!source)
 		return;
-	if (video)
+	/* A background loops without sound; a sound file is there to be heard. */
+	if (video && !audio)
 		obs_source_set_muted(source, true);
 	obs_sceneitem_t *item = obs_scene_add(scene, source);
-	WorshipOutput::FitItem(scene, source, 0.0f, 0.0f, 1.0f, 1.0f, OBS_ALIGN_CENTER, OBS_BOUNDS_SCALE_OUTER);
-	if (item)
-		obs_sceneitem_set_order(item, OBS_ORDER_MOVE_BOTTOM);
-	tell(QCoreApplication::translate("WorshipStudio", "Listo: \"%1\" quedó detrás de todo en esta escena.").arg(sourceName));
+	if (!audio) {
+		WorshipOutput::FitItem(scene, source, 0.0f, 0.0f, 1.0f, 1.0f, OBS_ALIGN_CENTER, OBS_BOUNDS_SCALE_OUTER);
+		if (item)
+			obs_sceneitem_set_order(item, OBS_ORDER_MOVE_BOTTOM);
+	}
+	tell(audio ? QCoreApplication::translate("WorshipStudio",
+						 "Listo: \"%1\" suena en esta escena (es sonido, no se ve).")
+			     .arg(sourceName)
+		   : QCoreApplication::translate("WorshipStudio", "Listo: \"%1\" quedó detrás de todo en esta escena.")
+			     .arg(sourceName));
 }
 
 /* The graphics of the En vivo panel as a source of the scene being edited,

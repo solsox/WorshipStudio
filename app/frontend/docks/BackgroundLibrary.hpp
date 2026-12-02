@@ -21,7 +21,11 @@ struct Item {
 void SetBundledDir(const QString &directory);
 QString UserDir();
 QVector<Item> Items(bool includeVideos);
+/* Whether it has to be played (video, sound, or an animated webp or gif)
+ * instead of shown as a still picture. */
 bool IsVideo(const QString &path);
+/* Sound with no picture. */
+bool IsAudio(const QString &path);
 
 /* Copies files into the library; returns the library paths (existing
  * copies are reused). */
