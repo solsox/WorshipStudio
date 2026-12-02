@@ -5,6 +5,7 @@ target_sources(
   PRIVATE
     dialogs/OBSPermissions.cpp
     docks/WorshipDocument_macOS.cpp
+    docks/SlideShowDriver.mm
     dialogs/OBSPermissions.hpp
     forms/OBSPermissions.ui
     utility/CrashHandler_MacOS.mm
@@ -17,7 +18,7 @@ target_compile_options(obs-studio PRIVATE -Wno-quoted-include-in-framework-heade
 list(APPEND _frontend_objcxx_compile_options -fobjc-arc -fmodules -fcxx-modules)
 
 set_property(
-  SOURCE utility/platform-osx.mm utility/CrashHandler_MacOS.mm
+  SOURCE utility/platform-osx.mm utility/CrashHandler_MacOS.mm docks/SlideShowDriver.mm
   APPEND
   PROPERTY COMPILE_OPTIONS ${_frontend_objcxx_compile_options}
 )

@@ -40,6 +40,9 @@ public:
 	bool project();
 	void goToSlide(int slide) { showSlide(slide); }
 	void setBookMode(bool enabled);
+	/* Used by the self test: "Pase original" with PowerPoint. */
+	void setOriginalMode(bool enabled);
+	bool isOriginalLive() const { return originalLive; }
 	int currentSlide() const { return liveSlide; }
 	int slideCount() const { return live ? (int)liveSlides.size() : (int)slides.size(); }
 	QString deckError() const { return lastError; }
@@ -87,6 +90,7 @@ private:
 	QListWidget *slidesList = nullptr;
 	QComboBox *fitCombo = nullptr;
 	QCheckBox *bookCheck = nullptr;
+	QCheckBox *originalCheck = nullptr;
 	QLabel *liveLabel = nullptr;
 	QLabel *statusLabel = nullptr;
 	QTimer *thumbnailTimer = nullptr;
@@ -104,6 +108,10 @@ private:
 	int liveSlide = -1;
 	bool live = false;
 	bool hidden = false;
+	/* The slide show is being played by PowerPoint and what is on screen is
+	 * the capture of its window ("pase original"). */
+	bool originalLive = false;
+	QTimer *captureTimer = nullptr;
 	QString lastError;
 
 	OBSScene scene;
@@ -120,6 +128,11 @@ private:
 	bool selectedIsLive() const { return live && deck.key == liveDeck.key; }
 	bool prepareOutput();
 	std::string slideItemName() const;
+	/* Capture of the PowerPoint window inside the panel's scene. */
+	std::string captureItemName() const;
+	bool projectOriginal();
+	void attachCapture(int tries);
+	void showOriginalSlide(int slide);
 	void showSlide(int slide);
 	void stopLive();
 	void selectSlideRow(int slide);

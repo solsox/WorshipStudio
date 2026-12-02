@@ -84,6 +84,10 @@ public:
 	/* {video, titulo, tiempo, duracion, estado} of the video on screen. */
 	static QJsonObject Status();
 
+	/* Takes the video out of every scene and lets go of the source: a
+	 * source left behind would come back with the saved scenes. */
+	static void Remove();
+
 protected:
 	void keyPressEvent(QKeyEvent *event) override;
 

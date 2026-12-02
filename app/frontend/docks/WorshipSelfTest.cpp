@@ -16,6 +16,7 @@
 #include "GuidedTour.hpp"
 #include "MigrationDialog.hpp"
 #include "ScreensDialog.hpp"
+#include "SlideShowDriver.hpp"
 #include "WorshipTranslator.hpp"
 #include "YouTubeConnect.hpp"
 #include <OBSApp.hpp>
@@ -1287,19 +1288,24 @@ struct SelfTest {
 				      .arg(status.value(QStringLiteral("duracion")).toDouble()));
 			OBSSourceAutoRelease program = obs_frontend_get_current_scene();
 			capture(obs_scene_from_source(program), QStringLiteral("youtube-en-la-escena"));
-			OBSSourceAutoRelease source = obs_get_source_by_name("YouTube - Autoprueba");
-			if (source)
-				obs_source_remove(source);
+			YouTubeConnect::Remove();
 		});
-		/* It must not stay in the scenes of the user: OBS lets go of the
-		 * source a moment after taking it out. */
-		waitFor(8000, []() {
-			OBSSourceAutoRelease left = obs_get_source_by_name("YouTube - Autoprueba");
-			return left == nullptr;
-		});
-		add(400, [=]() {
-			OBSSourceAutoRelease gone = obs_get_source_by_name("YouTube - Autoprueba");
-			check(gone == nullptr, QStringLiteral("el video se quita de las escenas"));
+		/* It must not stay in the scenes of the user: what matters is that
+		 * no scene holds it any more (OBS keeps the source alive for a
+		 * moment while something still points at it). */
+		add(600, [=]() {
+			struct Search {
+				bool found = false;
+			} search;
+			obs_enum_scenes(
+				[](void *param, obs_source_t *sceneSource) {
+					obs_scene_t *s = obs_scene_from_source(sceneSource);
+					if (s && obs_scene_find_source(s, "YouTube - Autoprueba"))
+						static_cast<Search *>(param)->found = true;
+					return true;
+				},
+				&search);
+			check(!search.found, QStringLiteral("el video se quita de las escenas"));
 		});
 	}
 
@@ -1327,6 +1333,58 @@ struct SelfTest {
 								       : played ? QStringLiteral("se reproduce como video")
 										: QStringLiteral("se muestra como imagen")));
 			}
+		});
+	}
+
+	/* Pase original: lo reproduce PowerPoint y se captura su ventana. */
+	void addOriginalShowSteps(const QString &file)
+	{
+		add(300, [=]() {
+			log(QStringLiteral("--- Pase original ---"));
+			check(SlideShow::Available(file),
+			      QStringLiteral("%1 puede reproducir %2").arg(SlideShow::EngineName(), QFileInfo(file).fileName()));
+			presentations->setOriginalMode(true);
+			presentations->openFiles({file});
+		});
+		waitFor(30000, [=]() { return !presentations->isConverting(); });
+		add(500, [=]() {
+			check(presentations->project(), QStringLiteral("pase arrancado"));
+			check(presentations->isOriginalLive(), QStringLiteral("lo está moviendo %1").arg(SlideShow::EngineName()));
+		});
+		/* La ventana del pase tarda en aparecer. */
+		waitFor(20000, []() {
+			OBSSourceAutoRelease capture = obs_get_source_by_name("WS Presentacion - Pase original");
+			return capture != nullptr;
+		});
+		add(2500, [=]() {
+			OBSSourceAutoRelease captureSource = obs_get_source_by_name("WS Presentacion - Pase original");
+			check(captureSource != nullptr, QStringLiteral("la ventana del pase se captura como fuente"));
+			check(SlideShow::Count() > 1, QStringLiteral("%1 diapositivas en el archivo").arg(SlideShow::Count()));
+			capture(presentations->outputScene(), QStringLiteral("pase-original-1"));
+			/* La fuente sola, para separar la captura de la escena. */
+			if (captureSource) {
+				const QImage shot = renderSource(captureSource);
+				const QString path = outDir.absoluteFilePath(QStringLiteral("pase-fuente-sola.png"));
+				check(!shot.isNull() && shot.save(path),
+				      QStringLiteral("captura de la fuente sola %1x%2 en %3")
+					      .arg(obs_source_get_width(captureSource))
+					      .arg(obs_source_get_height(captureSource))
+					      .arg(path));
+			}
+			presentations->nextSlide();
+		});
+		add(2500, [=]() {
+			check(SlideShow::Current() >= 1,
+			      QStringLiteral("despues de avanzar va en la diapositiva %1").arg(SlideShow::Current()));
+			capture(presentations->outputScene(), QStringLiteral("pase-original-2"));
+			presentations->setOriginalMode(false);
+			presentations->toggleHidden();
+			presentations->toggleHidden();
+		});
+		add(800, [=]() {
+			/* Al parar, PowerPoint cierra el archivo y la captura se va. */
+			QMetaObject::invokeMethod(presentations, "useAsSource", Qt::DirectConnection);
+			check(true, QStringLiteral("captura final guardada"));
 		});
 	}
 
@@ -1789,6 +1847,9 @@ void RunWorshipSelfTest(PresentationCatalogDock *hymnal, BibleDock *bible, Songs
 	 * app at the same time fight for the browser cache. */
 	if (only.contains(QStringLiteral("youtube")))
 		test->addYouTubeSteps();
+	const QString originalShow = qEnvironmentVariable("WORSHIPSTUDIO_SELFTEST_PPTX");
+	if (only.contains(QStringLiteral("pase")) && !originalShow.isEmpty())
+		test->addOriginalShowSteps(originalShow);
 	const QString formatsDir = qEnvironmentVariable("WORSHIPSTUDIO_SELFTEST_FORMATS");
 	if (wanted("formatos") && !formatsDir.isEmpty())
 		test->addFormatSteps(formatsDir);

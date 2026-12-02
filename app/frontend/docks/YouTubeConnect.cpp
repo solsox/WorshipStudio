@@ -23,6 +23,7 @@
 #include <obs-frontend-api.h>
 
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include <QCoreApplication>
@@ -884,13 +885,35 @@ void YouTubeConnect::fitToScreen()
 	WorshipOutput::FitItem(scene, source, 0.0f, 0.0f, 1.0f, 1.0f, OBS_ALIGN_CENTER, OBS_BOUNDS_SCALE_INNER);
 }
 
+/* obs_source_remove solo marca la fuente: los elementos de cada escena hay
+ * que sacarlos a mano, o el video vuelve con las escenas guardadas. */
+void YouTubeConnect::Remove()
+{
+	OBSSource source = findVideoSource();
+	if (!source)
+		return;
+	const std::string name = obs_source_get_name(source);
+	obs_enum_scenes(
+		[](void *param, obs_source_t *sceneSource) {
+			obs_scene_t *scene = obs_scene_from_source(sceneSource);
+			const char *wanted = static_cast<const char *>(param);
+			if (scene) {
+				if (obs_sceneitem_t *item = obs_scene_find_source(scene, wanted))
+					obs_sceneitem_remove(item);
+			}
+			return true;
+		},
+		(void *)name.c_str());
+	obs_source_remove(source);
+}
+
 void YouTubeConnect::removeFromScene()
 {
 	OBSSource source = liveSource();
 	if (!source)
 		return;
 	command(QStringLiteral("pause"));
-	obs_source_remove(source);
+	Remove();
 	live = OBSWeakSource();
 	liveId.clear();
 	liveTitle.clear();

@@ -16,6 +16,7 @@
 ******************************************************************************/
 
 #include "PresentationDock.hpp"
+#include "SlideShowDriver.hpp"
 #include "WorshipDocument.hpp"
 #include "WorshipLive.hpp"
 #include "WorshipOutput.hpp"
@@ -58,6 +59,8 @@
 
 namespace {
 constexpr const char *SceneName = "WS Presentacion";
+constexpr const char *ConfigOriginal = "PresentacionPaseOriginal";
+constexpr const char *CaptureSourceName = "WS Presentacion - Pase original";
 constexpr const char *SlideSourceName = "WS Presentacion - Diapositiva";
 constexpr const char *ConfigRecent = "PresentationRecent";
 constexpr const char *ConfigFit = "PresentationFit";
@@ -177,9 +180,19 @@ PresentationDock::PresentationDock(const QString &objectName, const QString &tit
 				 "que el texto se lea grande"));
 	bookCheck->setChecked(WorshipOutput::ConfigString(ConfigBook) == QStringLiteral("1"));
 
+	/* Pase original: la presentación la mueve PowerPoint y WorshipStudio
+	 * captura su ventana, así se ven sus animaciones y transiciones tal
+	 * cual, con todos los juguetes. */
+	originalCheck = new QCheckBox(tr("Pase original"), root);
+	originalCheck->setToolTip(tr("Reproduce el archivo con %1: se ven sus animaciones y transiciones exactamente "
+				     "como las hiciste, elemento por elemento. Solo para PowerPoint.")
+					  .arg(SlideShow::EngineName()));
+	originalCheck->setChecked(WorshipOutput::ConfigString(ConfigOriginal) == QStringLiteral("1"));
+
 	auto *projectRow = new QHBoxLayout();
 	projectRow->addWidget(fitCombo, 1);
 	projectRow->addWidget(bookCheck);
+	projectRow->addWidget(originalCheck);
 
 	auto *hint = new QLabel(tr("<b>1.</b> Elegí el archivo de la lista.  <b>2.</b> Doble clic en la diapositiva "
 				   "con la que empezás.  <b>3.</b> Avanzá con <b>Siguiente ▶</b> del Control en vivo, "
@@ -224,6 +237,9 @@ PresentationDock::PresentationDock(const QString &objectName, const QString &tit
 			liveSlide = -1;
 			showSlide(slide);
 		}
+	});
+	connect(originalCheck, &QCheckBox::toggled, this, [this](bool checked) {
+		WorshipOutput::SetConfigString(ConfigOriginal, checked ? QStringLiteral("1") : QStringLiteral("0"));
 	});
 	connect(bookCheck, &QCheckBox::toggled, this, [this](bool checked) {
 		WorshipOutput::SetConfigString(ConfigBook, checked ? QStringLiteral("1") : QStringLiteral("0"));
@@ -402,6 +418,11 @@ void PresentationDock::setBookMode(bool enabled)
 	bookCheck->setChecked(enabled);
 }
 
+void PresentationDock::setOriginalMode(bool enabled)
+{
+	originalCheck->setChecked(enabled);
+}
+
 /* ------------------------------------------------------------------------ */
 /* Slides and rendering                                                      */
 
@@ -559,10 +580,135 @@ bool PresentationDock::prepareOutput()
 	return slideSource;
 }
 
+std::string PresentationDock::captureItemName() const
+{
+	return WorshipOutput::Named(CaptureSourceName, outputSlot);
+}
+
+/* Starts the show in PowerPoint and shows the capture of its window. */
+bool PresentationDock::projectOriginal()
+{
+	if (!prepareOutput())
+		return false;
+
+	QString problem;
+	if (!SlideShow::Start(deck.key, &problem)) {
+		setStatus(problem, true);
+		return false;
+	}
+
+	liveDeck = deck;
+	liveSlides = slides;
+	liveBook = false;
+	live = true;
+	originalLive = true;
+	hidden = false;
+	liveSlide = qMax(0, slidesList->currentRow());
+	if (liveSlide > 0)
+		SlideShow::GoTo(liveSlide + 1);
+
+	/* The pictures of the panel step aside: what is seen is the capture. */
+	if (obs_sceneitem_t *item = obs_scene_find_source(scene, slideItemName().c_str()))
+		obs_sceneitem_set_visible(item, false);
+
+	attachCapture(0);
+	/* PowerPoint cambia la ventana del pase al arrancar y en cada
+	 * transición: hay que volver a engancharla cuando pasa. */
+	if (!captureTimer) {
+		captureTimer = new QTimer(this);
+		captureTimer->setInterval(500);
+		connect(captureTimer, &QTimer::timeout, this, [this]() {
+			if (!originalLive) {
+				captureTimer->stop();
+				return;
+			}
+			OBSSourceAutoRelease capture = obs_get_source_by_name(captureItemName().c_str());
+			if (!capture)
+				return;
+			OBSDataAutoRelease settings = obs_source_get_settings(capture);
+			const unsigned int had = (unsigned int)obs_data_get_int(settings, "window");
+			const unsigned int now = SlideShow::WindowId();
+			if (now && (now != had || obs_source_get_width(capture) == 0))
+				attachCapture(0);
+		});
+	}
+	captureTimer->start();
+	WorshipOutput::ShowScene(scene);
+	selectSlideRow(liveSlide);
+	updateControls();
+	updateLiveLabel();
+	publishLive();
+	setStatus(SlideShow::CanPlayAnimations()
+			  ? tr("Pase original con %1: las animaciones se ven como las hiciste.")
+				    .arg(SlideShow::EngineName())
+			  : tr("Pase original con %1. Para que las animaciones dentro de una diapositiva avancen una "
+			       "por una, activá WorshipStudio en Ajustes del sistema → Privacidad y seguridad → "
+			       "Accesibilidad.")
+				    .arg(SlideShow::EngineName()));
+	return true;
+}
+
+/* PowerPoint tarda un momento en abrir su ventana: se la busca unas cuantas
+ * veces antes de darse por vencido. */
+void PresentationDock::attachCapture(int tries)
+{
+	if (!originalLive || !scene)
+		return;
+	const unsigned int window = SlideShow::WindowId();
+	if (!window) {
+		if (tries > 25) {
+			setStatus(tr("No se encontró la ventana del pase de %1.").arg(SlideShow::EngineName()), true);
+			return;
+		}
+		QTimer::singleShot(400, this, [this, tries]() { attachCapture(tries + 1); });
+		return;
+	}
+
+	OBSDataAutoRelease settings = obs_data_create();
+	obs_data_set_int(settings, "type", 1); /* la ventana del pase */
+	obs_data_set_int(settings, "window", (long long)window);
+	obs_data_set_bool(settings, "show_cursor", false);
+	obs_data_set_bool(settings, "show_empty_names", true);
+	/* La ventana del pase puede quedar tapada por WorshipStudio: aun asi
+	 * hay que poder capturarla. */
+	obs_data_set_bool(settings, "show_hidden_windows", true);
+
+	bool created = false;
+	OBSSource capture = WorshipOutput::EnsureSource(scene, captureItemName().c_str(), "screen_capture", settings,
+							&created);
+	if (!capture) {
+		setStatus(tr("No se pudo crear la captura del pase."), true);
+		return;
+	}
+	if (!created)
+		obs_source_update(capture, settings);
+	if (obs_sceneitem_t *item = obs_scene_find_source(scene, captureItemName().c_str())) {
+		/* Fuera la barra de título de la ventana: a la pantalla va la
+		 * diapositiva sola. La captura viene en píxeles de pantalla, que
+		 * en los Mac con pantalla fina son el doble de los puntos. */
+		const int height = (int)obs_source_get_height(capture);
+		const double scale = SlideShow::WindowPoints() > 0 && height > 0
+					     ? (double)height / SlideShow::WindowPoints()
+					     : 1.0;
+		obs_sceneitem_crop crop{};
+		crop.top = (int)qRound(SlideShow::TitleBarPoints() * scale);
+		blog(LOG_INFO, "[WorshipStudio] Pase original: ventana %u, captura %ux%u, barra %d de %d puntos, recorte %d",
+		     window, obs_source_get_width(capture), height, SlideShow::TitleBarPoints(), SlideShow::WindowPoints(),
+		     crop.top);
+		obs_sceneitem_set_crop(item, &crop);
+		obs_sceneitem_set_visible(item, !hidden);
+	}
+	WorshipOutput::FitItem(scene, capture, 0.0f, 0.0f, 1.0f, 1.0f, OBS_ALIGN_CENTER, OBS_BOUNDS_SCALE_INNER);
+}
+
 bool PresentationDock::project()
 {
 	if (slides.isEmpty())
 		return false;
+	/* Con "Pase original" lo reproduce PowerPoint; si no se puede, sigue el
+	 * camino de siempre con las imágenes. */
+	if (originalCheck->isChecked() && SlideShow::Available(deck.key) && projectOriginal())
+		return true;
 	if (!prepareOutput()) {
 		setStatus(tr("No se pudieron crear las fuentes de proyeccion."), true);
 		return false;
@@ -583,8 +729,24 @@ bool PresentationDock::project()
 	return liveSlide >= 0;
 }
 
+void PresentationDock::showOriginalSlide(int slide)
+{
+	slide = qBound(0, slide, (int)liveSlides.size() - 1);
+	SlideShow::GoTo(slide + 1);
+	liveSlide = slide;
+	if (selectedIsLive())
+		selectSlideRow(slide);
+	updateControls();
+	updateLiveLabel();
+	publishLive();
+}
+
 void PresentationDock::showSlide(int slide)
 {
+	if (live && originalLive) {
+		showOriginalSlide(slide);
+		return;
+	}
 	if (!live) {
 		/* Choosing a slide of a presentation that is not on screen starts it there. */
 		if (slides.isEmpty())
@@ -640,14 +802,42 @@ void PresentationDock::publishLive()
 
 void PresentationDock::nextSlide()
 {
-	if (live)
-		showSlide(liveSlide + 1);
+	if (!live)
+		return;
+	if (originalLive) {
+		/* Una tecla a PowerPoint: avanza la animación que siga, y si no
+		 * queda ninguna, la diapositiva. */
+		SlideShow::Next();
+		const int at = SlideShow::Current();
+		if (at > 0)
+			liveSlide = qBound(0, at - 1, (int)liveSlides.size() - 1);
+		if (selectedIsLive())
+			selectSlideRow(liveSlide);
+		updateControls();
+		updateLiveLabel();
+		publishLive();
+		return;
+	}
+	showSlide(liveSlide + 1);
 }
 
 void PresentationDock::previousSlide()
 {
-	if (live)
-		showSlide(liveSlide - 1);
+	if (!live)
+		return;
+	if (originalLive) {
+		SlideShow::Previous();
+		const int at = SlideShow::Current();
+		if (at > 0)
+			liveSlide = qBound(0, at - 1, (int)liveSlides.size() - 1);
+		if (selectedIsLive())
+			selectSlideRow(liveSlide);
+		updateControls();
+		updateLiveLabel();
+		publishLive();
+		return;
+	}
+	showSlide(liveSlide - 1);
 }
 
 void PresentationDock::toggleHidden()
@@ -655,7 +845,8 @@ void PresentationDock::toggleHidden()
 	if (!live || !scene)
 		return;
 	hidden = !hidden;
-	if (obs_sceneitem_t *item = obs_scene_find_source(scene, slideItemName().c_str()))
+	const std::string name = originalLive ? captureItemName() : slideItemName();
+	if (obs_sceneitem_t *item = obs_scene_find_source(scene, name.c_str()))
 		obs_sceneitem_set_visible(item, !hidden);
 	updateLiveLabel();
 	publishLive();
@@ -665,8 +856,25 @@ void PresentationDock::stopLive()
 {
 	live = false;
 	liveSlide = -1;
+	if (originalLive) {
+		originalLive = false;
+		if (captureTimer)
+			captureTimer->stop();
+		SlideShow::Stop();
+		/* La captura se va con el pase; vuelven las imágenes del panel. */
+		if (scene) {
+			if (obs_sceneitem_t *item = obs_scene_find_source(scene, captureItemName().c_str()))
+				obs_sceneitem_remove(item);
+			if (obs_sceneitem_t *item = obs_scene_find_source(scene, slideItemName().c_str()))
+				obs_sceneitem_set_visible(item, true);
+		}
+		OBSSourceAutoRelease old = obs_get_source_by_name(captureItemName().c_str());
+		if (old)
+			obs_source_remove(old);
+	}
 	if (hidden && scene) {
-		if (obs_sceneitem_t *item = obs_scene_find_source(scene, slideItemName().c_str()))
+		const std::string name = slideItemName();
+		if (obs_sceneitem_t *item = obs_scene_find_source(scene, name.c_str()))
 			obs_sceneitem_set_visible(item, true);
 	}
 	hidden = false;

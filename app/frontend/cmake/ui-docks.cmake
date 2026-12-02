@@ -58,6 +58,7 @@ target_sources(
     docks/WorshipRemote.hpp
     docks/WorshipRender.cpp
     docks/WorshipRender.hpp
+    docks/SlideShowDriver.hpp
     docks/WorshipSelfTest.cpp
     docks/WorshipSelfTest.hpp
     docks/YouTubeConnect.cpp
@@ -92,3 +93,9 @@ set(CMAKE_FIND_PACKAGE_PREFER_CONFIG ON)
 find_package(qrcodegencpp REQUIRED)
 set(CMAKE_FIND_PACKAGE_PREFER_CONFIG OFF)
 target_link_libraries(obs-studio PRIVATE qrcodegencpp::qrcodegencpp)
+
+# "Pase original": en macOS lo maneja PowerPoint (SlideShowDriver.mm, en
+# os-macos.cmake); en los demas sistemas queda el camino de imagenes.
+if(NOT APPLE)
+  target_sources(obs-studio PRIVATE docks/SlideShowDriver.cpp)
+endif()
