@@ -591,6 +591,18 @@ bool PresentationDock::projectOriginal()
 	if (!prepareOutput())
 		return false;
 
+	if (!SlideShow::CanCapture()) {
+		/* Sin el permiso de Grabacion de pantalla la captura sale vacia y
+		 * el sistema pregunta una y otra vez: se pide una sola vez y se
+		 * deja el pase para cuando la app vuelva a abrirse. */
+		SlideShow::AskCapturePermission();
+		setStatus(tr("Para el pase original, activá WorshipStudio en Ajustes del sistema → Privacidad y "
+			     "seguridad → Grabación de pantalla y volvé a abrir el programa. Mientras tanto, las "
+			     "diapositivas salen como imágenes."),
+			  true);
+		return false;
+	}
+
 	QString problem;
 	if (!SlideShow::Start(deck.key, &problem)) {
 		setStatus(problem, true);
@@ -628,10 +640,28 @@ bool PresentationDock::projectOriginal()
 			OBSDataAutoRelease settings = obs_source_get_settings(capture);
 			const unsigned int had = (unsigned int)obs_data_get_int(settings, "window");
 			const unsigned int now = SlideShow::WindowId();
-			if (now && (now != had || obs_source_get_width(capture) == 0))
-				attachCapture(20); /* sin reintentos: el vigilante ya repite */
+			const bool empty = obs_source_get_width(capture) == 0;
+			if (!now || (now == had && !empty)) {
+				/* Todo en orden: se vuelve a empezar la cuenta. */
+				emptyTries = 0;
+				return;
+			}
+			/* Rehacer la fuente no es gratis: si no hay imagen despues de
+			 * unos intentos, se para y se avisa, en vez de insistir para
+			 * siempre (cada intento hacia preguntar el permiso otra vez). */
+			if (empty && ++emptyTries > 8) {
+				captureTimer->stop();
+				setStatus(tr("No se pudo ver la ventana del pase de %1. Revisá que WorshipStudio esté "
+					     "activado en Ajustes del sistema → Privacidad y seguridad → Grabación "
+					     "de pantalla.")
+						  .arg(SlideShow::EngineName()),
+					  true);
+				return;
+			}
+			attachCapture(20); /* sin reintentos propios: el vigilante repite */
 		});
 	}
+	emptyTries = 0;
 	captureTimer->start();
 	WorshipOutput::ShowScene(scene);
 	selectSlideRow(liveSlide);

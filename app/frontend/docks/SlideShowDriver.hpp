@@ -38,6 +38,13 @@ int Count();
 /* Window of the show, to capture it as a source (0 while there is none). */
 unsigned int WindowId();
 
+/* Whether macOS already lets WorshipStudio record the screen: without that
+ * permission the capture of the window comes out empty and the system keeps
+ * asking, so better not even to try. */
+bool CanCapture();
+/* Asks for it once (opens the system dialog). */
+void AskCapturePermission();
+
 /* The window has a title bar that must not reach the screen: how tall it is
  * and how tall the whole window is, both in points (0 until the window is
  * found). WindowId() has to be called first. */

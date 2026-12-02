@@ -309,6 +309,16 @@ unsigned int WindowId()
 	return best;
 }
 
+bool CanCapture()
+{
+	return CGPreflightScreenCaptureAccess();
+}
+
+void AskCapturePermission()
+{
+	CGRequestScreenCaptureAccess();
+}
+
 int TitleBarPoints()
 {
 	return titleBarPoints;

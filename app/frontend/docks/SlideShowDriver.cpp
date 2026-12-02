@@ -61,6 +61,13 @@ unsigned int WindowId()
 	return 0;
 }
 
+bool CanCapture()
+{
+	return false;
+}
+
+void AskCapturePermission() {}
+
 int TitleBarPoints()
 {
 	return 0;

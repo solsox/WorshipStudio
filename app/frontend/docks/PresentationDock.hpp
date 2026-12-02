@@ -112,6 +112,7 @@ private:
 	 * the capture of its window ("pase original"). */
 	bool originalLive = false;
 	QTimer *captureTimer = nullptr;
+	int emptyTries = 0;
 	QString lastError;
 
 	OBSScene scene;
