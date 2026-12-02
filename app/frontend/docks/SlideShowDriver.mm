@@ -141,7 +141,12 @@ bool Start(const QString &path, QString *problem)
 	      "end try\n"
 	      "return \"ok\"");
 
-	NSString *file = [NSString stringWithUTF8String:path.toUtf8().constData()];
+	/* La ruta va dentro de un guion: las comillas y las barras hay que
+	 * escaparlas o el guion se rompe con segun que nombre de archivo. */
+	QString escaped = path;
+	escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+	escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+	NSString *file = [NSString stringWithUTF8String:escaped.toUtf8().constData()];
 	/* In a window: full screen would cover WorshipStudio and the operator
 	 * could not work. What the congregation sees is the capture. */
 	NSString *body = [NSString stringWithFormat:@"activate\n"
@@ -167,6 +172,17 @@ bool Start(const QString &path, QString *problem)
 		return false;
 	}
 	runningFile = path;
+	/* Que de verdad haya arrancado: si PowerPoint no abrio el pase (un
+	 * archivo que no le gusta, por ejemplo), mejor decirlo que dejar una
+	 * captura vacia en pantalla. */
+	if (tell(@"return (count of slide show windows) as text") == QStringLiteral("0")) {
+		runningFile.clear();
+		if (problem)
+			*problem = QCoreApplication::translate(
+				"SlideShow", "PowerPoint abrio el archivo pero no arranco el pase. Probalo una vez a mano "
+					     "en PowerPoint y volve a intentarlo.");
+		return false;
+	}
 	return true;
 }
 
